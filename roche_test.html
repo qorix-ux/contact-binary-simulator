@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接触連星・ロッシュローブ描画テスト</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d31;--line:#2b3854;--text:#e8eefb;--muted:#9eacc5;--accent:#7db8ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0} .sub{color:var(--muted);font-size:12px}
+main{display:grid;grid-template-columns:320px minmax(0,1fr);min-height:calc(100vh - 65px)}
+aside{padding:16px;border-right:1px solid var(--line);background:#10182a;overflow:auto}
+section.viewer{min-height:620px;position:relative}#view{position:absolute;inset:0}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.group h2{font-size:14px;margin:0 0 10px}.field{display:grid;grid-template-columns:1fr 105px;gap:10px;align-items:center;margin:9px 0}
+label{color:#cbd6e9}.field input{width:100%;accent-color:var(--accent)}.field input[type=number]{background:#0c1425;border:1px solid var(--line);border-radius:6px;padding:6px;color:var(--text);width:100%}
+.hint{color:var(--muted);font-size:11px}.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{border:1px solid #42618e;background:#1d3b61;color:white;border-radius:7px;padding:8px 12px;cursor:pointer}button.secondary{background:#172238;border-color:var(--line)}
+#status{font-size:12px;color:var(--muted);margin-top:10px;min-height:38px}
+.legend{position:absolute;left:16px;bottom:16px;background:#0b1020d9;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:12px;pointer-events:none}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.viewer-note{position:absolute;right:14px;top:12px;color:#aebbd1;background:#0b1020c9;padding:6px 9px;border-radius:6px;font-size:11px;pointer-events:none}
+@media(max-width:800px){main{grid-template-columns:1fr}.viewer{min-height:55vh!important;grid-row:1}aside{border-right:0;border-top:1px solid var(--line)}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header><div><h1>接触連星：ロッシュローブ描画テスト</h1><div class="sub">円形軌道・同期回転の有効ポテンシャル／Marching Cubes</div></div><div class="sub">単一HTML・WebGL</div></header>
+<main>
+<aside>
+  <div class="group">
+    <h2>星 A</h2>
+    <div class="field"><label for="m1">質量 (M☉)</label><input id="m1" type="number" min=".05" max="20" step=".05" value="1.0"></div>
+    <div class="field"><label for="r1">半径 (R☉)</label><input id="r1" type="number" min=".05" max="20" step=".05" value="1.0"></div>
+    <div class="field"><label for="t1">有効温度 (K)</label><input id="t1" type="number" min="2000" max="50000" step="100" value="6000"></div>
+  </div>
+  <div class="group">
+    <h2>星 B</h2>
+    <div class="field"><label for="m2">質量 (M☉)</label><input id="m2" type="number" min=".05" max="20" step=".05" value=".8"></div>
+    <div class="field"><label for="r2">半径 (R☉)</label><input id="r2" type="number" min=".05" max="20" step=".05" value=".9"></div>
+    <div class="field"><label for="t2">有効温度 (K)</label><input id="t2" type="number" min="2000" max="50000" step="100" value="5200"></div>
+  </div>
+  <div class="group">
+    <h2>描画設定</h2>
+    <div class="field"><label for="resolution">格子解像度</label><input id="resolution" type="number" min="24" max="96" step="4" value="56"></div>
+    <div class="field"><label for="opacity">不透明度</label><input id="opacity" type="number" min=".1" max="1" step=".05" value=".88"></div>
+    <div class="hint">半径の合計を軌道長半径 a として採用し、両星が接触するスケールに設定します。形状は質量比と L1 臨界等ポテンシャルで決まります。</div>
+  </div>
+  <div class="actions"><button id="render">再計算・描画</button><button id="reset" class="secondary">初期値</button></div>
+  <div id="status">初期化中…</div>
+  <div class="hint">操作：ドラッグで回転、ホイールで拡大縮小、右ドラッグで平行移動。</div>
+</aside>
+<section class="viewer"><div id="view"></div>
+  <div class="viewer-note">臨界ロッシュ等ポテンシャル面のみを表示</div>
+  <div class="legend"><span class="dot" style="background:#ffad70"></span>星 A 側（温度色）<br><span class="dot" style="background:#75baff"></span>星 B 側（温度色）<br><span style="color:#9eacc5">座標・軌道線・恒星球は非表示</span></div>
+</section>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import {MarchingCubes} from 'three/addons/objects/MarchingCubes.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const host=document.getElementById('view'), status=document.getElementById('status');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x080d19);
+const camera=new THREE.PerspectiveCamera(42,1,.01,100); camera.position.set(2.8,2.0,3.6);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.outputColorSpace=THREE.SRGBColorSpace; host.appendChild(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.target.set(0,0,0);
+scene.add(new THREE.HemisphereLight(0xcbdcff,0x273047,2.0));
+const key=new THREE.DirectionalLight(0xffffff,2.2); key.position.set(3,4,5); scene.add(key);
+let surface=null, currentResolution=56;
+
+function val(id){return Number(document.getElementById(id).value)}
+function clamp(x,a,b){return Math.max(a,Math.min(b,x))}
+function tempColor(T){
+  // 近似黒体色：温度を可視化するための簡易 RGB 近似
+  const t=clamp(T,2000,40000)/100;
+  let r,g,b;
+  if(t<=66){r=255;g=99.4708025861*Math.log(t)-161.1195681661;b=t<=19?0:138.5177312231*Math.log(t-10)-305.044792731}
+  else{r=329.698727446*Math.pow(t-60,-.1332047592);g=288.1221695283*Math.pow(t-60,-.0755148492);b=255}
+  return new THREE.Color(clamp(r,0,255)/255,clamp(g,0,255)/255,clamp(b,0,255)/255);
+}
+function l1Position(m1,m2){
+  const x1=-m2/(m1+m2), x2=m1/(m1+m2);
+  const f=x=>m1*(x-x1)/Math.pow(Math.abs(x-x1),3)+m2*(x-x2)/Math.pow(Math.abs(x-x2),3)-x;
+  let lo=x1+1e-7, hi=x2-1e-7;
+  for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(f(mid)>0)hi=mid;else lo=mid}
+  return (lo+hi)/2;
+}
+function potential(x,y,z,m1,m2){
+  const x1=-m2/(m1+m2),x2=m1/(m1+m2);
+  const r1=Math.sqrt((x-x1)**2+y*y+z*z),r2=Math.sqrt((x-x2)**2+y*y+z*z);
+  return -m1/Math.max(r1,1e-5)-m2/Math.max(r2,1e-5)-.5*(m1+m2)*(x*x+y*y);
+}
+function rebuild(){
+  try{
+    const m1=clamp(val('m1'),.05,20),m2=clamp(val('m2'),.05,20);
+    const r1=clamp(val('r1'),.05,20),r2=clamp(val('r2'),.05,20);
+    const t1=clamp(val('t1'),2000,50000),t2=clamp(val('t2'),2000,50000);
+    const res=Math.round(clamp(val('resolution'),24,96)/4)*4;
+    const opacity=clamp(val('opacity'),.1,1);
+    const total=m1+m2, x1=-m2/total, x2=m1/total, xL1=l1Position(m1,m2);
+    const phiL1=potential(xL1,0,0,m1,m2), level=-phiL1;
+    // MarchingCubes の座標範囲 [-1,1]^3。軌道長半径 a=R1+R2 によって実寸換算。
+    const a=r1+r2, extent=1.35;
+    if(surface){scene.remove(surface);surface.geometry.dispose();surface.material.dispose();surface=null}
+    const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:0,side:THREE.DoubleSide,transparent:opacity<1,opacity});
+    const mc=new MarchingCubes(res,material,true,true,500000);
+    mc.isolation=level; mc.enableUvs=false; mc.enableColors=true;
+    mc.position.set(0,0,0); mc.scale.set(extent,extent,extent);
+    const N=res, field=mc.field, colors=mc.palette;
+    // 有効ポテンシャルの負値を反転。L1 値を等値面とし、星内部の特異点は有限値に制限。
+    for(let k=0;k<N;k++)for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+      const x=(i/(N-1)*2-1)*extent, y=(j/(N-1)*2-1)*extent, z=(k/(N-1)*2-1)*extent;
+      const p=potential(x,y,z,m1,m2);
+      const q=Math.min(1e4,-p);
+      const idx=i+N*j+N*N*k;
+      field[idx]=q;
+      // 面の色は位置に近い星の有効温度で着色。補間されるボクセル色を設定。
+      const d1=(x-x1)**2+y*y+z*z,d2=(x-x2)**2+y*y+z*z;
+      const c=tempColor(d1<=d2?t1:t2);
+      colors[3*idx]=c.r;colors[3*idx+1]=c.g;colors[3*idx+2]=c.b;
+    }
+    mc.update(); mc.geometry.computeVertexNormals();
+    surface=mc; scene.add(surface); currentResolution=res;
+    const periodHours=2*Math.PI*Math.sqrt(Math.pow(a*6.957e8,3)/(6.67430e-11*total*1.98847e30))/3600;
+    status.textContent=`描画完了：L1 x=${xL1.toFixed(4)} a、格子 ${res}³。採用軌道長半径 a=${a.toFixed(2)} R☉、円軌道周期 ≈ ${periodHours.toFixed(2)} h。`;
+    camera.position.set(2.8,2.0,3.6);controls.target.set(0,0,0);controls.update();
+  }catch(e){console.error(e);status.textContent='描画エラー：'+e.message}
+}
+document.getElementById('render').addEventListener('click',rebuild);
+document.getElementById('reset').addEventListener('click',()=>{
+  const defaults={m1:1,r1:1,t1:6000,m2:.8,r2:.9,t2:5200,resolution:56,opacity:.88};
+  for(const [k,v] of Object.entries(defaults))document.getElementById(k).value=v;
+  rebuild();
+});
+function resize(){const w=host.clientWidth,h=host.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)}
+new ResizeObserver(resize).observe(host);resize();rebuild();
+function animate(){requestAnimationFrame(animate);controls.update();renderer.render(scene,camera)}animate();
+</script>
+</body>
+</html>
